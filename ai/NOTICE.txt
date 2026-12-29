@@ -1,0 +1,4 @@
+MediaPipe Tasks Vision 0.10.22-rc.20250304 and Face Landmarker (float16/1), Google LLC, Apache 2.0. https://github.com/google-ai-edge/mediapipe
+
+heic-to 1.1.8 (LGPL-3.0) unmodified JS distribution; source: https://registry.npmjs.org/heic-to/-/heic-to-1.1.8.tgz
+libheif 1.19.7: https://github.com/strukturag/libheif/tree/v1.19.7
