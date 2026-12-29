@@ -6,7 +6,7 @@ async function localize(c){
  if(!runner){const {FaceLandmarker,FilesetResolver}=await import('./ai/vision_bundle.mjs');runner=await FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks('./ai/wasm'),{baseOptions:{modelAssetPath:'./ai/face.task'},runningMode:'IMAGE',numFaces:2,minFaceDetectionConfidence:.32})}
  const faces=runner.detect(c).faceLandmarks;if(faces.length!==1)throw new Error(faces.length?'照片裡不只一張臉，請換成單人照。':'看不清楚整張臉，請正對鏡頭，讓眼睛和下巴都入鏡。');
  const L=faces[0],p=[78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95].map(i=>[L[i].x*c.width,L[i].y*c.height]);
- const wid=p[10][0]-p[0][0],open=p[15][1]-p[5][1];
+ p.oval=[Math.min(...L.map(e=>e.x)),Math.min(...L.map(e=>e.y)),Math.max(...L.map(e=>e.x)),Math.max(...L.map(e=>e.y))];const wid=p[10][0]-p[0][0],open=p[15][1]-p[5][1];
  if(wid<43||open<.065*wid||open>.82*wid||Math.abs(p[0][1]-p[10][1])>.5*wid)throw new Error('請靠近一點、頭擺正，微笑露出上排牙齒。');return p;
 }
 function smooth(a,w,h,r){const b=new Float32Array(a.length),o=b.slice();for(let y=0;y<h;y++){let s=0;for(let x=-r;x<w;x++){const i=y*w+x;if(x+r<w)s+=a[i+r];if(x>r)s-=a[i-r-1];if(x>=0)b[i]=s/(2*r+1)}}for(let x=0;x<w;x++){let s=0;for(let y=-r;y<h;y++){const i=y*w+x;if(y+r<h)s+=b[i+w*r];if(y>r)s-=b[i-w*(r+1)];if(y>=0)o[i]=s/(2*r+1)}}return o}
@@ -92,9 +92,9 @@ function lighting(src,mask){
  return '';
 }
 // Display cues only. BL: illustrative, NOT measured or manufacturer-specified.
-// Natural references B1,A1,B2: VU Amsterdam thesis, Table 6.1, five Vitapan guides.
+// Natural references B1,A1,B2,A2,A3,A3.5: VU Amsterdam thesis, Table 6.1, five Vitapan guides.
 // The order is a preference UI, not a claim of equal or monotone measured L*.
-const refs=[[87,0,1],[85,-.25,4],[83,-.5,7],[81,-.5,10],[75.7,-.3,14.1],[78.2,-.2,15.3],[74.8,.1,18.2]];
+const refs=[[87,0,1],[85,-.25,4],[83,-.5,7],[81,-.5,10],[75.7,-.3,14.1],[78.2,-.2,15.3],[74.8,.1,18.2],[74.2,1.4,18.8],[72,1.9,21.1],[68.4,2.8,23.7]];
 function lab(r,g,b){let [x,y,z]=[r,g,b].map(v=>v<=10?v/3294.6:((v/255+.055)/1.055)**2.4),f=n=>n>.008856?Math.cbrt(n):7.787*n+16/116;
  const u=f((.4124564*x+.3575761*y+.1804375*z)/.95047),v=f(.2126729*x+.7151522*y+.072175*z),w=f((.0193339*x+.119192*y+.9503041*z)/1.08883);return [116*v-16,500*(u-v),200*(v-w)]}
 const demoPoints=[[248.143310546875, 454.21131134033203], [255.1795196533203, 455.7866668701172], [263.8623046875, 457.5111389160156], [274.6829605102539, 459.4694137573242], [288.74805450439453, 462.28160858154297], [305.73326110839844, 464.37522888183594], [323.58081817626953, 463.07369232177734], [338.3095932006836, 460.8654022216797], [349.74388122558594, 459.06585693359375], [359.1489791870117, 457.90626525878906], [367.18971252441406, 457.10269927978516], [357.3862075805664, 466.54701232910156], [349.3162536621094, 473.2931137084961], [338.0681610107422, 479.36668395996094], [323.863525390625, 483.68202209472656], [307.17090606689453, 484.78172302246094], [290.7527160644531, 482.30396270751953], [277.14515686035156, 477.84915924072266], [265.93196868896484, 471.23016357421875], [258.0952453613281, 464.28897857666016]];
@@ -112,30 +112,42 @@ function estimate(src,m,hint){
  if(Math.abs(mid(side[0])-mid(side[1]))>13)return fail('兩側光色不同，請面向窗戶重拍。');
  rows.sort((a,b)=>a[1]-b[1]);let core=rows.slice(Math.floor(rows.length*.35),Math.ceil(rows.length*.81));
  const [r,g,b]=[0,1,2].map(k=>mid(core.map(v=>v[k]))),warm=r-b;
- if(g<105||g>231||warm< -4||r-g>39||g-b>35||r-g< -7||warm>66)return fail('光線或色偏太強，建議自然光重拍。');
+ if(g<105||g>231||warm< -4||r-g>39||g-b>46||r-g< -7||warm>74)return fail('光線或色偏太強，建議自然光重拍。');
  if(g<150&&warm>46)return fail('照片偏暗、偏暖。請用自然光重拍。');
  const [L,A,B]=lab(r,g,b);
  if(L<59||L>93||Math.abs(A)>8||B< -2)return fail('照片色偏或明暗不適合，請在自然光下重拍。');
- if(B>21.5)return fail('照片看起來比 B2 更暖，請到診間比色。');
+ if(B>27)return fail('照片色偏明顯，請在自然光下重拍。');
  // Downweight exposure on uncalibrated sRGB photos; never force a distant match.
  const ranked=refs.map(([l,a,b],index)=>({index,d:Math.hypot(.35*(L-l),.78*(A-a),B-b)})).sort((a,b)=>a.d-b.d);
  const {index,d:dist}=ranked[0];if(dist>5.8)return fail('超出這組色號的參考範圍，請到診間比色。');
  return {index,near:ranked[1].d-dist<1.25?ranked[1].index:null,hint:'照片未校色，請在診間確認。'};
 }
+// Tight bounds, with reserve for the hairline and jaw. No facial pixels are synthesized.
+function portrait(W,H,oval){
+ if(!oval)return [0,0,W,H];
+ const [l,t,r,b]=oval,fw=(r-l)*W,fh=(b-t)*H;
+ if(fw<40||fh<55||!Number.isFinite(fw+fh))return [0,0,W,H];
+ const height=Math.min(H,Math.ceil(fh*1.153)),width=Math.min(W,Math.ceil(Math.max(fw*1.107,height*.845)));
+ const x=Math.max(0,Math.min(W-width,Math.round((l+r)*W/2-width/2)));
+ const y=Math.max(0,Math.min(H-height,Math.round(t*H-.099*fh)));
+ return [x,y,width,height];
+}
+const demoOval=[0.24819894134998322, 0.31467896699905396, 0.720244288444519, 0.8763977289199829];
 export async function prepare(file){
  const sample=!file,image=sample?await load('smile.png'):await decodePhoto(file),k=Math.min(1,1600/Math.max(image.width,image.height)),W=Math.round(image.width*k),H=Math.round(image.height*k);if(Math.min(W,H)<60)throw Error('請選一張清楚的露齒照片。');const original=canvas(W,H);original.drawImage(image,0,0,W,H);if(image.close)image.close();
- let index=null,near=null,close=false;let box,hint='',approx=false,patch,mask,src,weights=[];
+ let index=null,near=null,close=false,crop;let box,hint='',approx=false,patch,mask,src,weights=[];
  {
- let p;if(sample)p=demoPoints;else [p,approx]=await autoMouth(original);let w=Math.min(W,H*2,Math.round((p[10][0]-p[0][0])*1.58)),h=Math.floor(w/2),x=Math.round(Math.max(0,Math.min(W-w,(p[0][0]+p[10][0]-w)/2))),y=Math.round(Math.max(0,Math.min(H-h,(p[5][1]+p[15][1]-h)/2)));src=original.getImageData(x,y,w,h);mask=segment(src,p.map(([a,b])=>[a-x,b-y]),approx);if(!mask)throw Error('牙面不夠清楚，請換張露齒照，或先用示範照。');hint=lighting(src,mask);({index,near,hint}=estimate(src,mask,hint));close=w/W>.72||approx;box=[x,y,w,h];patch=canvas(w,h);
+ let p;if(sample)p=demoPoints;else [p,approx]=await autoMouth(original);let w=Math.min(W,H*2,Math.round((p[10][0]-p[0][0])*1.58)),h=Math.floor(w/2),x=Math.round(Math.max(0,Math.min(W-w,(p[0][0]+p[10][0]-w)/2))),y=Math.round(Math.max(0,Math.min(H-h,(p[5][1]+p[15][1]-h)/2)));src=original.getImageData(x,y,w,h);mask=segment(src,p.map(([a,b])=>[a-x,b-y]),approx);if(!mask)throw Error('牙面不夠清楚，請換張露齒照，或先用示範照。');hint=lighting(src,mask);({index,near,hint}=estimate(src,mask,hint));close=approx||!sample&&!p.oval;crop=portrait(W,H,sample?demoOval:p.oval);box=[x,y,w,h];patch=canvas(w,h);
  const d=src.data,field=smooth(Float32Array.from(mask,(_,i)=>d[4*i+1]),w,h,Math.max(2,Math.round(w/125)));
  for(let i=0;i<mask.length;i++){if(mask[i]<.003)continue;let j=4*i,r=d[j],g=d[j+1],b=d[j+2],m=mask[i],f=field[i],a=m*(.24+.76*ease((f-43)/108))*(1-.88*ease((g-209)/46)),lift=Math.min(62,Math.max(0,(252-f)*.59))+.42*Math.max(-8,Math.min(8,g-f));const retain=1-.19*ease((Math.abs(Math.floor(i/w)/h-.484)-.045)/.105);weights.push(j,a*lift*retain,a*retain*Math.max(1,Math.min(39,.78*(r-g))),a*retain*Math.max(1,Math.min(36,.86*(g-b))))}
  }
  let [x,y,w,h]=box;const result=patch.createImageData(w,h),cx=x+w/2,cy=y+h/2;
- function draw(c,code,view,blue=false){let width=view?Math.min(W,Math.round((w*.69)*(view===1?2.25:1.38))):W,height=view?Math.min(H,Math.round(width*(view===1?.74:.52))):H;const left=Math.round(Math.max(0,Math.min(W-width,cx-width/2))),top=Math.round(Math.max(0,Math.min(H-height,cy-height/2)));if(c.width!==width||c.height!==height){c.width=width;c.height=height}const g=c.getContext('2d');g.drawImage(original.canvas,-left,-top);if((code===7||code===index)&&!blue)return;
+ function draw(c,code,view,blue=false,base=null){let width=view===1||view===2?Math.min(W,Math.round((w*.69)*(view===1?2.25:1.38))):W,height=view===1||view===2?Math.min(H,Math.round(width*(view===1?.74:.52))):H;let left=Math.round(Math.max(0,Math.min(W-width,cx-width/2))),top=Math.round(Math.max(0,Math.min(H-height,cy-height/2)));if(view===0)[left,top,width,height]=crop;if(c.width!==width||c.height!==height){c.width=width;c.height=height}const g=c.getContext('2d');g.drawImage(original.canvas,-left,-top);const anchor=base??index??8; // unknown: neutral preview gain only, never reported as a match
+if((code===7||code===anchor)&&!blue)return;
  
- const d=src.data,o=result.data;o.set(d);const diff=(index??7)-code,light=diff/7+(code===0&&diff>0?.038:0),color=diff>0?Math.min(1,diff/Math.max(3,index??7)):diff/9;
- const family=[0,0,0,0,-1.8,2.2,-2.2,0],tint=family[code]-family[index??7];
+ const d=src.data,o=result.data;o.set(d);const diff=anchor-code,span=Math.max(7,anchor),light=diff/span*(1+.042*(anchor-7))+(code===0&&diff>0?.018:0),color=diff>0?Math.min(1,diff/Math.max(3,anchor)):diff/9;
+ const family=[0,0,0,0,-1.8,2.2,-2.2,.5,.7,.9],tint=family[code]-family[anchor];
  for(let i=0;i<weights.length;i+=4){let j=weights[i],lift=weights[i+1]*light;for(let z=0;z<3;z++){let v=d[j+z];if(blue){o[j+z]=v+([38,181,133][z]-v)*mask[j/4]*.65;continue}let u=lift+(diff<0?(z===0?1.35:z===2?-1.7:0)*(-diff)*mask[j/4]:0)+tint*(z===0?1:z===2?.6:-.36)*mask[j/4]+(z===0?-weights[i+2]:z===2?weights[i+3]:0)*color,cap=Math.max(1,255-v);if(u>.74*cap)u=cap*(1-.26*Math.exp(-((u/cap)-.74)/.26));o[j+z]=v+u}}
  patch.putImageData(result,0,0);g.drawImage(patch.canvas,x-left,y-top)}
- return {sample,draw,hint,index,near,close,approx,free(){original.canvas.width=1;if(patch)patch.canvas.width=1;}}
+ return {sample,draw,hint,index,near,close,approx,crop,free(){original.canvas.width=1;if(patch)patch.canvas.width=1;}}
 }
